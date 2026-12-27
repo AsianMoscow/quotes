@@ -507,6 +507,32 @@
         openLinkDialog(url, 'Буфер обмена недоступен — скопируйте ссылку вручную.');
     }
 
+    async function copyText(text) {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+                return true;
+            }
+        } catch (clipboardError) {
+            // Попробуем запасной способ ниже.
+        }
+        try {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.top = '-1000px';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            const copied = document.execCommand('copy');
+            area.remove();
+            return copied;
+        } catch (fallbackError) {
+            return false;
+        }
+    }
+
     async function shareUrl(url, title) {
         if (typeof navigator.share === 'function') {
             try {
@@ -689,6 +715,24 @@
         if (reportBtn) {
             event.preventDefault();
             openReportDialog(reportBtn.dataset.report || '');
+            return;
+        }
+
+        const copyTextBtn = target.closest('[data-copy-text]');
+        if (copyTextBtn) {
+            event.preventDefault();
+            const text = copyTextBtn.dataset.copyText || '';
+            if (text === '') {
+                showToast('Текст цитаты пуст — нечего копировать.', true);
+                return;
+            }
+            copyText(text).then((copied) => {
+                if (copied) {
+                    showToast('Цитата скопирована.');
+                } else {
+                    showToast('Не удалось скопировать. Выделите текст цитаты вручную.', true);
+                }
+            });
             return;
         }
 
