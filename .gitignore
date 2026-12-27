@@ -1,0 +1,8 @@
+quotes.zip
+*.sqlite
+*.sqlite-*
+.env
+/storage/
+/releases/
+/.deploy/
+*.log

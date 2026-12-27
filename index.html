@@ -1,0 +1,78 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quotes · blackcamel.ru</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f8f5;color:#202b28;font:16px/1.5 system-ui,sans-serif}
+header{background:white;border-bottom:1px solid #e6e8e4}
+.row,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row,main{max-width:780px;padding:0 18px;margin:auto}.row{min-height:76px;padding-block:12px}
+b{font-size:24px;letter-spacing:-1px;margin-right:auto;display:flex;gap:9px;align-items:center}
+i{background:#166753;color:white;font: bold 42px/49px Georgia;height:36px;width:36px;border-radius:12px 12px 12px 2px;text-align:center}
+button,input,textarea{font:inherit;color:inherit;border:1px solid #dfe4df;background:white;border-radius:12px;padding:10px 14px}
+button{cursor:pointer;font-size:14px;font-weight:550;min-height:44px}
+button:hover{border-color:#166753}button:focus-visible{outline:3px solid #daa338}
+.primary{color:white;background:#166753;border:0}
+small,footer{font-size:13px;color:#63716c}
+dialog{border:none;border-radius:20px;padding:24px;width:min(440px,94%)}dialog::backdrop{background:#162b2566}
+input,textarea{width:100%;margin:8px 0 16px}
+</style>
+<style>
+nav{margin:28px 0 18px;gap:4px}nav button,footer button{border:1px solid transparent;background:transparent;color:#53645d}
+.active{color:#125743;background:#dcefe7}
+article{border:1px solid #e1e6e1;background:white;margin:14px 0;padding:22px 26px 12px;border-radius:18px}
+p{font-size:19px;white-space:pre-wrap;overflow-wrap:anywhere;margin:16px 0}
+cite{display:block;color:#54665f;font:15px system-ui;overflow-wrap:anywhere;margin-bottom:16px}
+footer{border-top:1px solid #eff0ed;padding-top:8px;gap:2px}
+footer button{padding:7px 10px}footer button:first-child{background:#fff1ef;color:#a93240;border-radius:30px}
+footer button[aria-pressed=true]{background:#b43141;color:white}
+footer button:last-child{margin-left:auto}
+#status{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#243931;color:white;padding:12px;border-radius:12px}#status:empty{display:none}
+@media(max-width:540px){article{padding:16px 14px 8px}p{font-size:17px}button{padding:8px}main{padding:0 10px}footer button{padding:6px}nav{margin-top:16px}}
+</style>
+<header><div class="row"><b><i>”</i>Quotes</b><button class="primary" onclick="editor.showModal()">＋ Добавить цитату</button></div></header>
+<main><nav id="tabs"></nav>
+<div id="filters"></div><section id="feed"></section><small>Демо · Данные остаются в этом браузере</small></main>
+<dialog id="editor"><form id="form"><h2>Новая цитата</h2>
+<label>Текст<textarea name="body" rows="6" required maxlength="3000" placeholder="Сохраните переносы строк в диалоге"></textarea></label>
+<label>Автор или источник · по желанию<input name="author" maxlength="120"></label>
+<div id="category"></div>
+<small>Публикация сразу. Уберите из текста личные данные.</small><br><br>
+<button type="button" onclick="editor.close()">Отмена</button> <button class="primary">Опубликовать</button></form></dialog>
+<div id="status" role="status"></div>
+<script>
+const $=id=>document.getElementById(id)
+const seed=[
+[105,'— Ты уже дома?\n— Почти.\n— А точнее?\n— Уже выбрал, какую музыку слушать по дороге.','Из переписки',38,'Переписки'],
+[104,'Привычка свыше нам дана:\nЗамена счастию она.','А. С. Пушкин, «Евгений Онегин»',82,'Книги'],
+[103,'Подписал все коробки при переезде. Сегодня нашёл коробку с надписью «Срочно открыть». Прошло два года. Внутри — ножницы.','Лев',56,'Истории'],
+[102,'Хороший выходной начинается с того, что будильник извиняется и переносит встречу.','',17,'Высказывания']]
+let data=seed,mode=0,timer
+try{data=JSON.parse(localStorage.quotesDemo1)||seed}catch{}
+function save(){try{localStorage.quotesDemo1=JSON.stringify(data)}catch{notify('Изменения только до закрытия страницы')}}
+function notify(s){$('status').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('status').textContent='',2500)}
+function add(parent,tag,s,fn){let e=document.createElement(tag);e.textContent=s;parent.append(e);if(fn)e.onclick=fn;return e}
+const search=add($('filters'),'input','');search.placeholder='Поиск по тексту или источнику';search.type='search';search.setAttribute('aria-label','Поиск');search.oninput=render
+let current
+function select(i){mode=i;current=null;location.hash='';render();if(i===3)search.focus()}
+;['Новые','Лучшие','Случайная','Поиск'].forEach((s,i)=>add($('tabs'),'button',s,()=>select(i)))
+function render(){
+Array.from($('tabs').children).forEach((e,i)=>e.className=i===mode?'active':'')
+search.hidden=mode!==3
+let list=data.filter(x=>!x[6]),f=$('feed');f.replaceChildren()
+if(location.hash)list=list.filter(x=>'#'+x[0]===location.hash)
+else if(mode===1)list.sort((a,b)=>b[3]-a[3])
+else if(mode===2&&list.length){current=current||list[Math.floor(Math.random()*list.length)];list=[current]}
+else if(mode===3)list=list.filter(x=>(x[1]+' '+x[2]).toLowerCase().includes(search.value.trim().toLowerCase()))
+if(!list.length)add(f,'p','Ничего не найдено')
+for(let x of list){
+let a=add(f,'article','')
+add(a,'small','#'+x[0]+'   ·   '+(x[7]||'27 декабря 2026'))
+add(a,'p',x[1]);if(x[2])add(a,'cite','— '+x[2])
+let foot=add(a,'footer','')
+let heart=add(foot,'button','',()=>{x[5]=!x[5];x[3]+=x[5]?1:-1;save();paint()})
+function paint(){heart.textContent=(x[5]?'♥ ':'♡ ')+x[3];heart.setAttribute('aria-pressed',!!x[5]);heart.setAttribute('aria-label','Лайки '+x[3])}paint()
+add(foot,'button','Ссылка',async()=>{let url=location.href.split('#')[0]+'#'+x[0];try{await navigator.clipboard.writeText(url);notify('Локальная ссылка скопирована')}catch{prompt('Локальная ссылка',url)}})
+add(foot,'button',x[8]?'Жалоба принята':'Пожаловаться',()=>{if(!x[8]&&confirm('Отправить жалобу на цитату #'+x[0]+'?')){x[8]=true;save();render();notify('Демо · Жалоба учтена локально')}}).disabled=!!x[8]
+}
+}
+$('form').onsubmit=e=>{e.preventDefault();let d=new FormData(e.target),s=d.get('body').trim();if(!s)return alert('Введите текст');data.unshift([data[0][0]+1,s,d.get('author').trim(),0,'Цитата',false,false,new Date().toLocaleDateString('ru')]);save();editor.close();e.target.reset();select(0);scrollTo(0,0);notify('Добавлено в демоленту')}
+onhashchange=render;render()
+</script></html>
