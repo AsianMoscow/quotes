@@ -17,7 +17,8 @@
 
 ```
 app/          PHP-классы (Kernel, сервисы, БД, конфиг)
-bin/          CLI: migrate.php, create-admin.php
+bin/          CLI: migrate.php, create-admin.php, import-quotes.php
+data/import/  JSON-наборы для CLI-импорта (например, guberman-inpearls.json)
 migrations/   SQL-миграции 001–004
 public/       единственная веб-точка входа и статика (assets/)
 templates/    серверные шаблоны и партиалы
@@ -76,6 +77,17 @@ runuser -u quotes -- env QUOTES_ENV_FILE=/etc/quotes/app.env php /srv/quotes/cur
 ```
 
 Вход — https://quotes.blackcamel.ru/admin/.
+
+### Импорт цитат из JSON
+
+`bin/import-quotes.php` добавляет подготовленный список цитат от имени административного CLI-сценария: без гостевых лимитов, с явной датой публикации и идемпотентно по `submission_key` (UUID вычисляется детерминированно, повторный запуск не создаёт дублей и не перепубликует скрытые записи). Порядок в ленте «Новые» совпадает с порядком элементов в файле.
+
+```bash
+runuser -u quotes -- env QUOTES_ENV_FILE=/etc/quotes/app.env \
+  php /srv/quotes/current/bin/import-quotes.php /srv/quotes/current/data/import/guberman-inpearls.json
+```
+
+Формат элемента: `submission_key` (например, `inpearls:983353`), `body`, `source`, `category`, необязательный `source_url` для трассировки. Перед импортом на проде сделайте `quotes-backup`.
 
 ### Выпуск нового релиза
 
