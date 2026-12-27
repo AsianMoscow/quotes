@@ -46,6 +46,10 @@ $longText = mb_strlen($body, 'UTF-8') > 420 || substr_count($body, "\n") > 6;
             <svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6h-5.6z"/></svg>
             <span class="action-label">Пожаловаться</span>
         </button>
+        <button type="button" class="action-btn" data-copy-text="<?= e($body) ?>" aria-label="Скопировать текст цитаты">
+            <svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>
+            <span class="action-label">Скопировать</span>
+        </button>
         <button type="button" class="action-btn" data-copy="<?= e($url) ?>">
             <svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>
             <span class="action-label">Ссылка</span>
