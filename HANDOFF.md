@@ -3,8 +3,8 @@
 ## Статус
 
 - **Дата:** 27.12.2026.
-- **Ветка:** `feature/copy-quote-text` (новая задача «Скопировать текст цитаты»); релиз `v1.1.0` остаётся на `main`, интеграция — в `develop`.
-- **Последний проверенный коммит:** `05555e7` в `feature/copy-quote-text` (релиз — тег `v1.1.0`).
+- **Ветка:** `main` (релиз `v1.1.1`), интеграция велась в `develop`, задача — в `feature/copy-quote-text`.
+- **Последний проверенный коммит:** тег `v1.1.1` (см. `git rev-parse v1.1.1`).
 - **Сайт:** https://quotes.blackcamel.ru (DNS A → 185.33.146.228, TLS Caddy, HTTP→HTTPS 308).
 - **Сервер:** `aruba-deb13-01` (Debian 13, 185.33.146.228).
 - **Администратор на проде:** создан владельцем (логин/пароль в репозитории и отчётах не хранятся).
@@ -49,6 +49,7 @@ quotes-restore --apply <backup.sqlite.gz> --yes  # аварийное восст
 |---|---|
 | `php -l` всех `app/ bin/ public/ templates/ tests/` | без синтаксических ошибок |
 | `bash tests/run.sh` (релиз 1.1.0) | `service tests: passed=16 failed=0`, `http/QA tests: passed=20 failed=0`, `TEST_RC=0` |
+| `bash tests/run.sh` (релиз 1.1.1, контейнер `php:8.4-cli`) | `service tests: passed=16 failed=0`, `http/QA tests: passed=21 failed=0` |
 | `nginx -t`, `php-fpm8.4 -t` | успешно |
 | `curl https://quotes.blackcamel.ru/healthz/` | `{"status":"ok","db":"ok"}` |
 | `curl https://quotes.blackcamel.ru/` | 200; `quotes_sid` и `quotes_guest` с `Secure; HttpOnly; SameSite=Lax`; `quotes_guest` Max-Age 15552000 |
@@ -68,11 +69,14 @@ quotes-restore --apply <backup.sqlite.gz> --yes  # аварийное восст
 - Прод-проверка: главная — 10 карточек в порядке #2…#10, #1; у #2–#10 источник «— Игорь Губерман» и метка «Губерман»; чипса «Губерман» со счётчиком 9; фильтр `/?category=губерман` — 9 цитат; поиск «Губерман» — 9; `/q/2/` → 200, `/random/` → 302; `/healthz/` → `{"status":"ok","db":"ok"}`.
 - Откат импорта (при необходимости): восстановить БД из копии выше через `quotes-restore --apply ... --yes` (потеряются записи, сделанные после снимка) либо удалить строки с `submission_id` импорта; повторный импорт идемпотентен.
 
-## Кнопка «Скопировать» (ветка `feature/copy-quote-text`, не задеплоено)
+## Кнопка «Скопировать» (релиз 1.1.1)
 
 - Коммит `05555e7`: в `templates/partials/quote_card.php` добавлена кнопка `data-copy-text` с исходным текстом цитаты (экранирование `e()`, переносы сохраняются); `public/assets/app.js` — `copyText()` (Clipboard API + fallback `execCommand('copy')`) и toast «Цитата скопирована.», работает и для подгружаемых карточек; `tests/http_test.php` — Q19.
 - Проверено локально в контейнере `php:8.4-cli` (на машине разработки нет системного PHP): `php -l templates/partials/quote_card.php tests/http_test.php` — ок; `node --check public/assets/app.js` — ок; `bash tests/run.sh` → `service tests: passed=16 failed=0`, `http/QA tests: passed=21 failed=0`, exit 0.
-- Следующий шаг по задаче: проверить в браузере (клик в ленте, на `/q/{id}/`, после «Загрузить ещё»), влить в `develop`/`main` и выпустить релиз; деплой не выполнялся.
+- Перед деплоем: `quotes-backup` → `/var/backups/quotes/quotes-20261227T170353Z.sqlite.gz`.
+- Релиз `1.1.1` развёрнут 27.12.2026: активный `/srv/quotes/releases/20261227170354`, предыдущий — `20261227040715`; миграции не требовались (Skipped 1–4).
+- Прод-проверка: `/healthz/` → `{"status":"ok","db":"ok"}`; главная и `/q/1/` (200) содержат `data-copy-text` с текстом цитаты и кнопку «Скопировать»; `/assets/app.js` содержит `copyText`.
+- Осталось: ручная проверка клика в браузере (лента, `/q/{id}/`, после «Загрузить ещё»).
 
 ## Риски и ограничения
 
@@ -86,7 +90,7 @@ quotes-restore --apply <backup.sqlite.gz> --yes  # аварийное восст
 
 ## Следующий шаг
 
-1. Проверить кнопку «Скопировать» в браузере, влить `feature/copy-quote-text` в `develop`/`main` и выпустить релиз (деплой не выполнялся).
+1. Проверить кнопку «Скопировать» в браузере (лента, `/q/{id}/`, подгрузка «Загрузить ещё»).
 2. Создать администратора командой выше и проверить вход/модерацию на проде.
 2. Пройти ручные пункты из `QA.md` на реальном устройстве/в браузере.
 3. Настроить ежедневный cron бэкапов и, при желании, внешнее хранение копий.
