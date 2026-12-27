@@ -1,0 +1,5 @@
+# Блок для /etc/caddy/Caddyfile (добавляется после резервной копии и проверки).
+quotes.blackcamel.ru {
+	encode gzip
+	reverse_proxy 127.0.0.1:8080
+}
