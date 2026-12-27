@@ -58,9 +58,9 @@ final class QuoteService
 
     /**
      * @param array<string, mixed> $input
-     * @return array{id: int, url: string, status: string, created: bool}
+     * @return array{body: string, body_fold: string, source: string, source_fold: string, category: string, category_fold: string, submission_id: string}
      */
-    public function createQuote(string $guestHash, string $ip, array $input): array
+    private function validateQuoteInput(array $input): array
     {
         $fields = [];
 
@@ -118,22 +118,38 @@ final class QuoteService
             throw new ValidationException($fields);
         }
 
-        $bodyFold = mb_strtolower($body, 'UTF-8');
-        $sourceFold = mb_strtolower($source, 'UTF-8');
+        return [
+            'body' => $body,
+            'body_fold' => mb_strtolower($body, 'UTF-8'),
+            'source' => $source,
+            'source_fold' => mb_strtolower($source, 'UTF-8'),
+            'category' => $category,
+            'category_fold' => $categoryFold,
+            'submission_id' => $submissionId,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array{id: int, url: string, status: string, created: bool}
+     */
+    public function createQuote(string $guestHash, string $ip, array $input): array
+    {
+        $data = $this->validateQuoteInput($input);
         $now = $this->clock->now();
         $nowUtc = $this->clock->utc($now);
 
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
             $find = $this->pdo->prepare('SELECT id, body, source, category, status FROM quotes WHERE submission_id = ?');
-            $find->execute([$submissionId]);
+            $find->execute([$data['submission_id']]);
             $existing = $find->fetch(PDO::FETCH_ASSOC);
             $find->closeCursor();
 
             if (is_array($existing)) {
-                $same = $existing['body'] === $body
-                    && $existing['source'] === $source
-                    && $existing['category'] === $category;
+                $same = $existing['body'] === $data['body']
+                    && $existing['source'] === $data['source']
+                    && $existing['category'] === $data['category'];
                 if ($existing['status'] === 'public' && $same) {
                     $this->pdo->exec('COMMIT');
                     $id = (int) $existing['id'];
@@ -150,20 +166,101 @@ final class QuoteService
                  VALUES (:body, :body_fold, :source, :source_fold, :category, :category_fold, :published_at, :status, 1, :submission_id)'
             );
             $insert->execute([
-                ':body' => $body,
-                ':body_fold' => $bodyFold,
-                ':source' => $source,
-                ':source_fold' => $sourceFold,
-                ':category' => $category,
-                ':category_fold' => $categoryFold,
+                ':body' => $data['body'],
+                ':body_fold' => $data['body_fold'],
+                ':source' => $data['source'],
+                ':source_fold' => $data['source_fold'],
+                ':category' => $data['category'],
+                ':category_fold' => $data['category_fold'],
                 ':published_at' => $nowUtc,
                 ':status' => 'public',
-                ':submission_id' => $submissionId,
+                ':submission_id' => $data['submission_id'],
             ]);
             $id = (int) $this->pdo->lastInsertId();
             $this->pdo->exec('COMMIT');
 
             return ['id' => $id, 'url' => $this->config->url('/q/' . $id . '/'), 'status' => 'public', 'created' => true];
+        } catch (Throwable $e) {
+            $this->rollback();
+            throw $e;
+        }
+    }
+
+    /**
+     * Детерминированный UUID для импортируемой публикации (повторный импорт не создаёт дублей).
+     */
+    public static function importSubmissionId(string $key): string
+    {
+        if (trim($key) === '') {
+            throw new ValidationException(['submission_key' => 'Пустой ключ импорта.']);
+        }
+        $hash = md5('quotes-import|' . $key);
+        $hash[12] = '4';
+        $hash[16] = dechex((hexdec($hash[16]) & 0x3) | 0x8);
+        return sprintf(
+            '%s-%s-%s-%s-%s',
+            substr($hash, 0, 8),
+            substr($hash, 8, 4),
+            substr($hash, 12, 4),
+            substr($hash, 16, 4),
+            substr($hash, 20, 12)
+        );
+    }
+
+    /**
+     * Административный импорт (CLI): без гостевых лимитов, с явной датой публикации.
+     * Повторный вызов с тем же submission_id и тем же содержимым не создаёт дубль
+     * и не перепубликует скрытую/проверяемую цитату.
+     *
+     * @param array<string, mixed> $input
+     * @return array{id: int, status: string, created: bool}
+     */
+    public function importQuote(array $input, string $publishedAtUtc): array
+    {
+        $data = $this->validateQuoteInput($input);
+
+        $published = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $publishedAtUtc, new \DateTimeZone('UTC'));
+        if ($published === false || $published->format('Y-m-d H:i:s') !== $publishedAtUtc) {
+            throw new ValidationException(['published_at' => 'Дата публикации должна быть в формате Y-m-d H:i:s (UTC).']);
+        }
+
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $find = $this->pdo->prepare('SELECT id, body, source, category, status FROM quotes WHERE submission_id = ?');
+            $find->execute([$data['submission_id']]);
+            $existing = $find->fetch(PDO::FETCH_ASSOC);
+            $find->closeCursor();
+
+            if (is_array($existing)) {
+                $same = $existing['body'] === $data['body']
+                    && $existing['source'] === $data['source']
+                    && $existing['category'] === $data['category'];
+                if ($same) {
+                    $this->pdo->exec('COMMIT');
+                    return ['id' => (int) $existing['id'], 'status' => (string) $existing['status'], 'created' => false];
+                }
+                throw new ConflictException('submission_conflict', 'Публикация с таким идентификатором уже существует с другим содержимым.');
+            }
+
+            $insert = $this->pdo->prepare(
+                'INSERT INTO quotes (body, body_fold, source, source_fold, category, category_fold, published_at, status, round, submission_id)
+                 VALUES (:body, :body_fold, :source, :source_fold, :category, :category_fold, :published_at, :status, 1, :submission_id)'
+            );
+            $insert->execute([
+                ':body' => $data['body'],
+                ':body_fold' => $data['body_fold'],
+                ':source' => $data['source'],
+                ':source_fold' => $data['source_fold'],
+                ':category' => $data['category'],
+                ':category_fold' => $data['category_fold'],
+                ':published_at' => $publishedAtUtc,
+                ':status' => 'public',
+                ':submission_id' => $data['submission_id'],
+            ]);
+            $id = (int) $this->pdo->lastInsertId();
+            $this->pdo->exec('COMMIT');
+
+            return ['id' => $id, 'status' => 'public', 'created' => true];
         } catch (Throwable $e) {
             $this->rollback();
             throw $e;

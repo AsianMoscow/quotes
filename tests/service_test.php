@@ -701,5 +701,86 @@ T::test('S12', 'PRAGMA foreign_keys и каскадное удаление со�
     T::eq(1, (int) $app->pdo->query('SELECT COUNT(*) FROM admins')->fetchColumn(), 'администратор не удалён');
 });
 
+// ---------------------------------------------------------------------------
+// S13. Импорт цитат (CLI-сценарий)
+// ---------------------------------------------------------------------------
+T::test('S13', 'Импорт цитат идемпотентен, сохраняет дату/порядок и не расходует гостевые лимиты', function () use ($tmp): void {
+    $app = test_app($tmp . '/import.sqlite', null, ['RATE_PUBLISH' => '1', 'RATE_IP_PUBLISH' => '1', 'RATE_WINDOW' => '600']);
+    $service = $app->quotes;
+
+    $uuid1 = QuoteService::importSubmissionId('inpearls:983353');
+    T::matches('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $uuid1);
+    T::eq($uuid1, QuoteService::importSubmissionId('inpearls:983353'), 'UUID импорта детерминирован');
+    T::ok($uuid1 !== QuoteService::importSubmissionId('inpearls:873149'), 'разные ключи дают разные UUID');
+    $badKey = T::throws(ValidationException::class, fn () => QuoteService::importSubmissionId('   '));
+    T::ok(isset($badKey->fields['submission_key']));
+
+    $first = [
+        'body' => "Прочел у некоего грека\n(не то Эвклид, не то Страбон),",
+        'source' => 'Игорь Губерман',
+        'category' => 'Губерман',
+        'submission_id' => $uuid1,
+    ];
+    $r1 = $service->importQuote($first, '2026-12-27 05:00:00');
+    T::eq(true, $r1['created']);
+    T::eq('public', $r1['status']);
+    $row = $service->findPublic($r1['id']);
+    T::eq("Прочел у некоего грека\n(не то Эвклид, не то Страбон),", $row['body']);
+    T::eq('Игорь Губерман', $row['source']);
+    T::eq('Губерман', $row['category']);
+    T::eq('губерман', $row['category_fold'], 'категория нормализована в fold');
+    T::eq('игорь губерман', $row['source_fold']);
+    T::eq('2026-12-27 05:00:00', $row['published_at'], 'дата публикации из импорта');
+    T::eq(0, (int) $app->pdo->query('SELECT COUNT(*) FROM rate_limits')->fetchColumn(), 'импорт не расходует гостевые лимиты');
+
+    // Повторный запуск с тем же ключом и тем же текстом — пропуск без дубля.
+    $r2 = $service->importQuote($first, '2026-12-27 05:00:00');
+    T::eq(false, $r2['created']);
+    T::eq($r1['id'], $r2['id']);
+    T::eq(1, (int) $app->pdo->query('SELECT COUNT(*) FROM quotes')->fetchColumn());
+
+    // Второй элемент с более ранней датой идёт в «Новых» после первого.
+    $r3 = $service->importQuote([
+        'body' => 'Вторая цитата',
+        'source' => 'Игорь Губерман',
+        'category' => 'губерман',
+        'submission_id' => QuoteService::importSubmissionId('inpearls:873149'),
+    ], '2026-12-27 04:59:59');
+    T::eq(true, $r3['created']);
+    T::eq([$r1['id'], $r3['id']], array_map('intval', array_column($service->feed('new', '', '', 20, 0)['items'], 'id')), 'порядок «Новых» по дате публикации');
+    T::eq(1, count($service->categories()), 'одинаковая категория не плодит дубль по регистру');
+    T::eq(2, $service->categories()[0]['count']);
+
+    // Тот же submission_id с другим текстом — конфликт.
+    T::throws(ConflictException::class, fn () => $service->importQuote([
+        'body' => 'Совсем другой текст',
+        'source' => 'Игорь Губерман',
+        'category' => 'Губерман',
+        'submission_id' => $uuid1,
+    ], '2026-12-27 05:00:00'));
+
+    // Некорректная дата и пустой текст отклоняются.
+    $badDate = T::throws(ValidationException::class, fn () => $service->importQuote([
+        'body' => 'Текст', 'submission_id' => QuoteService::importSubmissionId('inpearls:1'),
+    ], 'вчера'));
+    T::ok(isset($badDate->fields['published_at']));
+    $badBody = T::throws(ValidationException::class, fn () => $service->importQuote([
+        'body' => "  \n ", 'submission_id' => QuoteService::importSubmissionId('inpearls:2'),
+    ], '2026-12-27 05:00:00'));
+    T::ok(isset($badBody->fields['body']));
+
+    // Скрытую цитату повторный импорт не перепубликует.
+    $app->pdo->exec("UPDATE quotes SET status = 'hidden' WHERE id = " . $r3['id']);
+    $r4 = $service->importQuote([
+        'body' => 'Вторая цитата',
+        'source' => 'Игорь Губерман',
+        'category' => 'губерман',
+        'submission_id' => QuoteService::importSubmissionId('inpearls:873149'),
+    ], '2026-12-27 04:59:59');
+    T::eq(false, $r4['created']);
+    T::eq('hidden', $r4['status']);
+    T::eq('hidden', $app->pdo->query('SELECT status FROM quotes WHERE id = ' . $r3['id'])->fetchColumn());
+});
+
 test_rmdir($tmp);
 exit(T::summary('service tests'));
